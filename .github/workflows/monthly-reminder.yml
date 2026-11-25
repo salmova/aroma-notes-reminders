@@ -19,6 +19,9 @@ on:
           - current-remaining
           - plan-link
 
+permissions:
+  contents: write          # the heartbeat commit below needs this
+
 jobs:
   send-reminder:
     runs-on: ubuntu-latest
@@ -40,3 +43,34 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REMINDER_MODE: ${{ inputs.mode || 'auto' }}
         run: python scripts/send_reminder.py
+
+      # GitHub disables cron workflows in public repos after 60 days with no
+      # repository activity — that is how this bot went quiet in November.
+      # Recording each send keeps the repo active AND lets the plan page show
+      # how long ago the bot last spoke, so a failure is visible either way.
+      - name: Record the run
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, datetime
+          json.dump({
+              "last_run":  datetime.datetime.now(datetime.timezone.utc)
+                               .strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "mode":      os.environ.get("REMINDER_MODE", "auto"),
+              "trigger":   os.environ.get("GITHUB_EVENT_NAME", ""),
+              "run_url":   f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
+                           f"/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+          }, open("plan/heartbeat.json", "w"), ensure_ascii=False, indent=1)
+          PY
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plan/heartbeat.json
+          git diff --cached --quiet && { echo "nothing changed"; exit 0; }
+          git commit -m "chore: reminder sent $(date -u +%F)"
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin main && git push origin HEAD:main && exit 0
+            echo "push attempt $i failed, retrying"; sleep 5
+          done
+          echo "::warning::heartbeat could not be pushed — the 60-day timer was not reset"
+        env:
+          REMINDER_MODE: ${{ inputs.mode || 'auto' }}

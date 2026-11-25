@@ -169,6 +169,27 @@ h1 em {
   font-variant-numeric: tabular-nums;
 }
 
+.pulse {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: .7rem;
+  letter-spacing: .05em;
+  color: var(--ink-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+}
+.pulse::before {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: var(--vetiver);
+  flex: none;
+}
+.pulse.stale { color: var(--amber); font-weight: 600; }
+.pulse.stale::before { background: var(--amber); }
+
 /* ---------- rebalance ---------- */
 
 .shift {
@@ -573,6 +594,7 @@ html { scroll-behavior: smooth; }
       воскресенья сдвигаются на понедельник. «Новинки месяца» держатся первого числа при любом дне недели.
     </p>
     <dl class="facts" id="facts"></dl>
+    <p class="pulse" id="pulse" hidden></p>
   </header>
 
   <section class="shift">
@@ -905,6 +927,26 @@ html { scroll-behavior: smooth; }
     sec.appendChild(ul);
     shelf.appendChild(sec);
   });
+
+  /* ---- liveness: when did the reminder bot last speak? ---- */
+
+  fetch("plan/heartbeat.json", { cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (hb) {
+      if (!hb || !hb.last_run) return;
+      var when = new Date(hb.last_run);
+      if (isNaN(when)) return;
+      var days = Math.floor((Date.now() - when.getTime()) / 86400000);
+      var label = when.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+      var stale = days > 20;
+      var el = document.getElementById("pulse");
+      el.className = "pulse" + (stale ? " stale" : "");
+      el.textContent = stale
+        ? "бот молчит " + days + " дн. — последняя отправка " + label + ", проверь расписание"
+        : "бот на связи · последняя отправка " + label;
+      el.hidden = false;
+    })
+    .catch(function () { /* local file or no heartbeat yet — stay silent */ });
 
   /* ---- colophon ---- */
 
